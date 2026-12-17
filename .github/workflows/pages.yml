@@ -1,0 +1,63 @@
+name: Publish site
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: github.repository == 'ZKXKZ7/zkxkz7.github.io' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      bundle: ${{ steps.upload.outputs.artifact_id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verify and prepare site
+        env:
+          PAGES_CONTENT_KEY: ${{ secrets.PAGES_CONTENT_KEY }}
+        run: node publish.mjs
+      - uses: actions/upload-pages-artifact@v3
+        id: upload
+        with:
+          path: output
+          retention-days: 1
+
+  deploy:
+    needs: prepare
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: https://zkxkz7.github.io/Kexin-personal-channel/
+    steps:
+      - uses: actions/deploy-pages@v4
+
+  cleanup:
+    if: always() && needs.prepare.outputs.bundle != ''
+    needs: [prepare, deploy]
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Remove this run's temporary Pages artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUNDLE: ${{ needs.prepare.outputs.bundle }}
+        run: |
+          [[ "$BUNDLE" =~ ^[0-9]+$ ]]
+          gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$BUNDLE"
